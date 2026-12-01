@@ -25,7 +25,7 @@ const STRINGS = {
     link: 'Ссылка', date: 'Дата', regular: 'регулярно', hours: 'Время', price: 'Цена', contacts: 'Контакты',
     map: 'На карте', mapN: n => `Карта ${n}`, post: 'Пост', postMore: n => `Пост (ещё ${n})`, hide: 'Скрыть пост',
     openTg: 'Открыть в Telegram', morePosts: n => `Ещё посты (${n})`, frameTitle: 'Пост канала',
-    mapView: 'Карта', listView: 'Список', onMap: n => `на карте: ${n}`, close: 'Закрыть',
+    mapView: 'Карта', listView: 'Список', onMap: (n, of) => n === of ? `на карте: ${n}` : `на карте: ${n} из ${of}`, close: 'Закрыть',
     mapOff: 'Карта сейчас недоступна, показан список.',
     foot: (n, d) => `Записей: ${n}. По постам канала до ${d}.`,
     loadError: 'Не удалось загрузить каталог. Обновите страницу.',
@@ -49,7 +49,7 @@ const STRINGS = {
     link: 'Link', date: 'Date', regular: 'regular', hours: 'Hours', price: 'Price', contacts: 'Contacts',
     map: 'Map', mapN: n => `Map ${n}`, post: 'Post', postMore: n => `Post (+${n} more)`, hide: 'Hide post',
     openTg: 'Open in Telegram', morePosts: n => `More posts (${n})`, frameTitle: 'Channel post',
-    mapView: 'Map', listView: 'List', onMap: n => `on the map: ${n}`, close: 'Close',
+    mapView: 'Map', listView: 'List', onMap: (n, of) => n === of ? `on the map: ${n}` : `on the map: ${n} of ${of}`, close: 'Close',
     mapOff: 'The map is not available right now; showing the list.',
     foot: (n, d) => `${n} entries, from the channel's posts up to ${d}.`,
     loadError: 'Could not load the catalog. Reload the page.',
@@ -419,6 +419,7 @@ async function loadMap() {
     // A pin that joins a cluster leaves the page with no mouseleave: its hover text goes with any zoom or drag.
     gmap.addListener('zoom_changed', hideTip);
     gmap.addListener('dragstart', hideTip);
+    gmap.addListener('idle', mapCount);
     useClusterer();
   }
 }
@@ -474,19 +475,31 @@ async function showMap() {
     await loadMap();
     if (seq !== mapSeq || !state.map) return;   // the selection changed, or the list came back, meanwhile
     byPlace = new Map();
-    let n = 0;
     for (const it of view) {
       if (!it.g || !points[it.g]) continue;
       const a = byPlace.get(it.g);
       if (a) a.push(it); else byPlace.set(it.g, [it]);
-      n++;
     }
     setMarkers([...byPlace.keys()].map(placeMarker));
-    $('count').textContent = `${T.found(view.length)} · ${T.onMap(n)}`;
     fitMap();
+    mapCount();
   } catch (e) {
     if (seq === mapSeq) mapFailed(e);
   }
+}
+// The count line on the map: the selection's items with a marker, and how many of them are in view now.
+// Runs after every move or zoom; before the map's first view (no bounds yet) all count as in view.
+function mapCount() {
+  if (!state.map || !gmap) return;
+  const b = gmap.getBounds();
+  let all = 0, seen = 0;
+  for (const [g, its] of byPlace) {
+    const p = points[g];
+    if (!p) continue;   // the points file is being fetched again
+    all += its.length;
+    if (!b || b.contains({ lat: p[0], lng: p[1] })) seen += its.length;
+  }
+  $('count').textContent = `${T.found(view.length)} · ${T.onMap(seen, all)}`;
 }
 // Fit the markers, leaving out the farthest ones of a big selection, so the city stays in view rather than the
 // province: for the whole catalog, 15% off each side gives about 17 by 11 km around the city.
